@@ -13,7 +13,7 @@
  */
 /* eslint-disable no-console */
 //#region registerTool_search
-import { McpServer } from '@modelcontextprotocol/server';
+import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 
 const catalog = [
@@ -116,6 +116,26 @@ function McpServer_maxToolInputElements() {
     return server;
 }
 void McpServer_maxToolInputElements;
+
+// "Refuse calls before schema validation" — typecheck-only wrapper.
+function ServerOptions_onRawRequest() {
+    //#region ServerOptions_onRawRequest
+    const server = new McpServer(
+        { name: 'my-server', version: '1.0.0' },
+        {
+            onRawRequest: message => {
+                const args = message.params?.arguments;
+                if (message.method === 'tools/call' && typeof args === 'object' && args !== null && Object.hasOwn(args, '__proto__')) {
+                    return new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unsafe tool arguments');
+                }
+                return;
+            }
+        }
+    );
+    //#endregion ServerOptions_onRawRequest
+    return server;
+}
+void ServerOptions_onRawRequest;
 
 // ---------------------------------------------------------------------------
 // Harness (not shown on the page). An in-memory client drives the calls whose

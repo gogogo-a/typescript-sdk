@@ -62,6 +62,7 @@ import { extensionStateOf } from './extensions';
 import { manualInputRequiredValue, partitionInputResponses } from './inputRequiredEngine';
 import type { GuardedScope, ProtocolInstrumentation } from './instrumentation';
 import { outcomeForAbort, outcomeForError, runInScope, startScope, traceContextCarrier } from './instrumentation';
+import { sendRawRequestRejection } from './rawRequestInspection';
 import type { Transport, TransportSendOptions } from './transport';
 
 /**
@@ -732,6 +733,11 @@ export abstract class Protocol<ContextT extends BaseContext> {
         return undefined;
     }
 
+    /** Pre-validation inspection for an inbound request; see `ServerOptions.onRawRequest`. */
+    protected _inspectRawRequest(_request: JSONRPCRequest, _extra?: MessageExtraInfo): ProtocolError | undefined {
+        return undefined;
+    }
+
     /**
      * The per-request `_meta` envelope this instance attaches to every outgoing
      * request and notification, when one applies. The base implementation
@@ -1024,6 +1030,12 @@ export abstract class Protocol<ContextT extends BaseContext> {
     }
 
     private _onrequest(rawRequest: JSONRPCRequest, extra?: MessageExtraInfo): void {
+        const rejection = this._inspectRawRequest(rawRequest, extra);
+        if (rejection !== undefined) {
+            sendRawRequestRejection(this._transport, rawRequest, rejection, error => this._onerror(error));
+            return;
+        }
+
         // Lift wire-only material before dispatch: handlers (including the
         // fallback handler and the per-method schema parse) see exactly the
         // 2025-era shape; the envelope and retry fields surface via ctx.

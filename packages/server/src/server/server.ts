@@ -198,6 +198,14 @@ export type ServerOptions = ProtocolOptions & {
          */
         verify?: (state: string, ctx: ServerContext) => unknown | Promise<unknown>;
     };
+
+    /**
+     * Inspect every inbound request before any schema validation, with the
+     * message exactly as the transport delivered it. Return a
+     * {@linkcode ProtocolError} to refuse the request with that error; return
+     * `undefined` to continue. Unset keeps today's behavior.
+     */
+    onRawRequest?: (message: JSONRPCRequest, extra?: MessageExtraInfo) => ProtocolError | undefined;
 };
 
 /*
@@ -295,6 +303,7 @@ export class Server extends Protocol<ServerContext> {
     private _jsonSchemaValidator: jsonSchemaValidator;
     private _cacheHints?: ServerOptions['cacheHints'];
     private _requestStateVerify?: (state: string, ctx: ServerContext) => unknown | Promise<unknown>;
+    private _onRawRequest?: ServerOptions['onRawRequest'];
     private _inputRequiredServing: { maxRounds: number; roundTimeoutMs: number; legacyShim: boolean };
     private _legacyShim?: LegacyInputRequiredShim;
     private _boundFromTransport = false;
@@ -330,6 +339,7 @@ export class Server extends Protocol<ServerContext> {
         this._instructions = options?.instructions;
         this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new DefaultJsonSchemaValidator();
         this._requestStateVerify = options?.requestState?.verify;
+        this._onRawRequest = options?.onRawRequest;
 
         this._inputRequiredServing = resolveLegacyShimOptions(options?.inputRequired);
 
@@ -493,6 +503,10 @@ export class Server extends Protocol<ServerContext> {
         if (!hadLogging && this._capabilities.logging) {
             this._registerLoggingHandler();
         }
+    }
+
+    protected override _inspectRawRequest(request: JSONRPCRequest, extra?: MessageExtraInfo): ProtocolError | undefined {
+        return this._onRawRequest?.(request, extra);
     }
 
     /**

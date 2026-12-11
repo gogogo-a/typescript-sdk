@@ -12,7 +12,7 @@ A **tool** is an action a connected client — and the model driving it — can 
 `registerTool` takes a name, a config, and a handler. `inputSchema` is a Zod schema — the only schema you write.
 
 ```ts source="../../examples/guides/servers/tools.examples.ts#registerTool_search"
-import { McpServer } from '@modelcontextprotocol/server';
+import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 
 const catalog = [
@@ -228,6 +228,27 @@ const server = new McpServer({ name: 'my-server', version: '1.0.0' }, { maxToolI
 ```
 
 It is off by default — leave it unset and behavior is unchanged. When it is set and a call exceeds it, that call comes back as an `isError: true` tool result naming the limit, before the schema runs, and the server keeps handling other calls. Choose a value above the largest arguments your tools legitimately accept. The transport's `maxRequestBodySize` (4 MiB by default) is the primary limit on request size; `maxToolInputElements` is a finer limit on the number of elements for servers that may receive large payloads.
+
+## Refuse calls before schema validation
+
+Schema validation parses `arguments` into the shape your handler receives, and that parse can drop wire-level keys — an own `__proto__` member, for example. To inspect the request exactly as the transport delivered it, pass `onRawRequest` to the constructor. It runs before any schema validation; return a `ProtocolError` to refuse the call, or `undefined` to continue. The option is off by default, so leaving it unset keeps today's behavior.
+
+```ts source="../../examples/guides/servers/tools.examples.ts#ServerOptions_onRawRequest"
+const server = new McpServer(
+    { name: 'my-server', version: '1.0.0' },
+    {
+        onRawRequest: message => {
+            const args = message.params?.arguments;
+            if (message.method === 'tools/call' && typeof args === 'object' && args !== null && Object.hasOwn(args, '__proto__')) {
+                return new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unsafe tool arguments');
+            }
+            return;
+        }
+    }
+);
+```
+
+The hook runs for every inbound request, so filter on `message.method` when only tool calls matter. The returned error is a protocol-level JSON-RPC error, not an `isError` tool result, and the handler never runs.
 
 ## Recap
 
